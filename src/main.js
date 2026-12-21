@@ -5,6 +5,7 @@ import { DRINKS, COMBOS, goalsFor, canMerge } from "./catalog.js";
 import { makeDrinkTextures } from "./art.js";
 import { audio } from "./audio.js";
 import { MenuScene } from "./menu.js";
+import { calculatePoints } from "./scoring.js";
 
 const W = 720,
   H = 1280;
@@ -60,6 +61,7 @@ class GameScene extends Phaser.Scene {
     this.bestScore = Number(localStorage.getItem("cocktailBestScore")) || 0;
     this.shots = 0;
     this.combo = 0;
+    this.bestCombo = 0;
     this.currentTier = 0;
     this.nextTier = 0;
     this.lastBump = 0;
@@ -134,13 +136,14 @@ class GameScene extends Phaser.Scene {
     const { top, bottom, topLeft, topRight, bottomLeft, bottomRight } = BOARD;
     const opt = {
       isStatic: true,
-      restitution: 0.32,
+      restitution: 0.72,
       friction: 0.1,
       label: "wall",
     };
     const sideHeight = Math.hypot(bottom - top, bottomLeft - topLeft);
-    const leftAngle = Math.atan2(bottomLeft - topLeft, bottom - top);
-    const rightAngle = Math.atan2(bottomRight - topRight, bottom - top);
+    const leftAngle = Math.atan2(topLeft - bottomLeft, bottom - top);
+
+    const rightAngle = Math.atan2(topRight - bottomRight, bottom - top);
     this.matter.add.rectangle(
       (topLeft + topRight) / 2,
       top - 9,
@@ -228,13 +231,16 @@ class GameScene extends Phaser.Scene {
     this.soundButton.t.setDepth(12);
 
     this.bestScoreText = this.label(
-      360,
+      190,
       320,
       "RECORDE: " + this.bestScore,
       22,
       "#fff4db",
       "bold",
     )
+      .setStroke("#173a3e", 4)
+      .setDepth(12);
+    this.comboText = this.label(550, 320, "COMBO: 0", 20, "#fff18a", "bold")
       .setStroke("#173a3e", 4)
       .setDepth(12);
     const panel = this.add.graphics().setDepth(10);
@@ -395,13 +401,31 @@ class GameScene extends Phaser.Scene {
   }
 
   chooseNext() {
-    return this.shots > 5 && Math.random() < 0.12 ? 1 : 0;
+    if (this.shots <= 5) {
+      return 0;
+    }
+
+    const roll = Math.random();
+
+    if (this.phase >= 5) {
+      if (roll < 0.08) return 2;
+      if (roll < 0.3) return 1;
+
+      return 0;
+    }
+
+    if (this.phase >= 2) {
+      return roll < 0.18 ? 1 : 0;
+    }
+
+    return roll < 0.12 ? 1 : 0;
   }
 
   launch() {
     if (this.state !== "ready") return;
     this.state = "moving";
     this.combo = 0;
+    this.comboText.setText("COMBO: 0");
     this.shots++;
     this.shotAt = this.time.now;
     this.stillSince = 0;
@@ -438,6 +462,19 @@ class GameScene extends Phaser.Scene {
 
   onCollision(event) {
     for (const pair of event.pairs) {
+      const wallHit =
+        (pair.bodyA.label === "wall" &&
+          this.pieces.has(pair.bodyB.gameObject)) ||
+        (pair.bodyB.label === "wall" && this.pieces.has(pair.bodyA.gameObject));
+
+      if (wallHit) {
+        if (this.time.now - this.lastBump > 100) {
+          this.lastBump = this.time.now;
+          audio.wallHit();
+        }
+
+        continue;
+      }
       const a = pair.bodyA.gameObject,
         b = pair.bodyB.gameObject;
       if (!a || !b || !this.pieces.has(a) || !this.pieces.has(b)) continue;
@@ -479,13 +516,11 @@ class GameScene extends Phaser.Scene {
     b.destroy();
     const p = this.spawn(next, x, y);
     p.setVelocity(vx, vy);
-    const basePoints = 10 * (next + 1) ** 2;
-    const multiplier = this.combo + 1;
-    const earnedPoints = basePoints * multiplier;
+    const earnedPoints = calculatePoints(next, this.combo);
 
     this.score += earnedPoints;
     this.scoreText.setText(this.score + " pts");
-    if (this.Score > this.bestScore) {
+    if (this.score > this.bestScore) {
       this.bestScore = this.score;
 
       localStorage.setItem("cocktailBestScore", String(this.bestScore));
@@ -505,6 +540,20 @@ class GameScene extends Phaser.Scene {
       }
     });
     this.combo++;
+    this.bestCombo = Math.max(this.bestCombo, this.combo);
+    this.comboText.setText("COMBO: " + this.combo);
+    if (this.combo >= 2) {
+      this.tweens.killTweensOf(this.comboText);
+      this.comboText.setScale(1);
+
+      this.tweens.add({
+        targets: this.comboText,
+        scale: 1.3,
+        duration: 140,
+        yoyo: true,
+        ease: "Sine.Out",
+      });
+    }
     audio.merge();
     this.burst(x, y, DRINKS[next].color);
     const msg =
@@ -519,6 +568,19 @@ class GameScene extends Phaser.Scene {
 
   burst(x, y, color) {
     const c = Phaser.Display.Color.HexStringToColor(color).color;
+    const wave = this.add
+      .circle(x, y, 20, c, 0)
+      .setStrokeStyle(5, c, 0.9)
+      .setDepth(9);
+
+    this.tweens.add({
+      targets: wave,
+      scale: 3.5,
+      alpha: 0,
+      duration: 320,
+      ease: "Cubic.Out",
+      onComplete: () => wave.destroy(),
+    });
     for (let i = 0; i < 16; i++) {
       const a = (i * Math.PI) / 8,
         dist = Phaser.Math.Between(38, 100),
@@ -588,7 +650,20 @@ class GameScene extends Phaser.Scene {
       this.state = "ready";
       this.updateLauncher();
       this.drawAim();
-      this.status.setText("Toque na bancada para lançar");
+      const nearDanger = [...this.pieces].some((piece) => {
+        const tier = piece.getData("tier");
+        const radius = DRINKS[tier].radius;
+
+        return piece.y + radius > BOARD.danger - 80;
+      });
+
+      this.status.setText(
+        nearDanger
+          ? "CUIDADO! ZONA DE PERIGO!"
+          : "Toque na bancada para lançar",
+      );
+
+      this.status.setColor(nearDanger ? "#fff18a" : "#fff8e9");
     }
   }
 
@@ -631,6 +706,14 @@ class GameScene extends Phaser.Scene {
       this.score + " pontos",
       32,
       COLORS.green,
+      "bold",
+    ).setDepth(22);
+    this.label(
+      360,
+      645,
+      "Lançamentos: " + this.shots + "  |  Maior combo: " + this.bestCombo,
+      19,
+      "#fff4db",
       "bold",
     ).setDepth(22);
     const b = this.button(

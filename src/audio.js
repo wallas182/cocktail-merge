@@ -44,6 +44,9 @@ export class GameAudio {
   bump() {
     this.beep(990, 720, 0.07, 0, 0.025);
   }
+  wallHit() {
+    this.beep(570, 200, 0.09, 0, 0.05, "triangle");
+  }
   merge() {
     this.beep(550, 790, 0.12);
     this.beep(900, 1350, 0.16, 0.075);

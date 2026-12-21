@@ -52,20 +52,50 @@ export const DRINKS = [
 export const PHASES = [
   {
     goals: [
-      { tier: 1, count: 7 },
-      { tier: 2, count: 8 },
+      { tier: 1, count: 3 },
+      { tier: 2, count: 1 },
     ],
   },
   {
     goals: [
-      { tier: 2, count: 8 },
+      { tier: 1, count: 4 },
+      { tier: 2, count: 2 },
+    ],
+  },
+  {
+    goals: [
+      { tier: 2, count: 3 },
+      { tier: 3, count: 1 },
+    ],
+  },
+  {
+    goals: [
+      { tier: 2, count: 4 },
+      { tier: 3, count: 2 },
+    ],
+  },
+  {
+    goals: [
+      { tier: 3, count: 3 },
+      { tier: 4, count: 1 },
+    ],
+  },
+  {
+    goals: [
       { tier: 3, count: 4 },
+      { tier: 4, count: 2 },
     ],
   },
   {
     goals: [
-      { tier: 3, count: 6 },
+      { tier: 4, count: 2 },
+      { tier: 5, count: 1 },
+    ],
+  },
+  {
+    goals: [
       { tier: 4, count: 3 },
+      { tier: 5, count: 1 },
     ],
   },
 ];
