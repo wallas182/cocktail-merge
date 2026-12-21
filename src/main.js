@@ -6,6 +6,7 @@ import { makeDrinkTextures } from "./art.js";
 import { audio } from "./audio.js";
 import { MenuScene } from "./menu.js";
 import { calculatePoints } from "./scoring.js";
+import { LevelsScene } from "./levels.js";
 
 const W = 720,
   H = 1280;
@@ -52,6 +53,22 @@ class GameScene extends Phaser.Scene {
   create(data = {}) {
     const savedPhase = Number(localStorage.getItem("cocktailSavedPhase")) || 1;
     this.phase = data.phase || savedPhase;
+    const savedUnlockedPhase =
+      Number(localStorage.getItem("cocktailUnlockedPhase")) || 1;
+    const phaseRecords = JSON.parse(
+      localStorage.getItem("cocktailPhaseRecords") || "{}",
+    );
+
+    phaseRecords[this.phase] = Math.max(
+      phaseRecords[this.phase] || 0,
+      this.score,
+    );
+
+    localStorage.setItem("cocktailPhaseRecords", JSON.stringify(phaseRecords));
+
+    this.unlockedPhase = Math.max(savedUnlockedPhase, savedPhase, this.phase);
+
+    localStorage.setItem("cocktailUnlockedPhase", String(this.unlockedPhase));
     localStorage.setItem("cocktailSavedPhase", String(this.phase));
     this.goals = goalsFor(this.phase);
     this.pieces = new Set();
@@ -62,6 +79,8 @@ class GameScene extends Phaser.Scene {
     this.shots = 0;
     this.combo = 0;
     this.bestCombo = 0;
+    this.swapsLeft = 1;
+    this.upgradesLeft = 1;
     this.currentTier = 0;
     this.nextTier = 0;
     this.lastBump = 0;
@@ -324,6 +343,30 @@ class GameScene extends Phaser.Scene {
     );
     reset.bg.setDepth(7);
     reset.t.setDepth(8);
+    this.swapButton = this.button(
+      135,
+      1065,
+      150,
+      44,
+      "TROCAR (1)",
+      () => this.swapDrinks(),
+      0x7653a3,
+    );
+
+    this.swapButton.bg.setDepth(7);
+    this.swapButton.t.setDepth(8);
+    this.upgradeButton = this.button(
+      575,
+      1065,
+      150,
+      44,
+      "EVOLUIR (1)",
+      () => this.upgradeDrink(),
+      0xc46b2d,
+    );
+
+    this.upgradeButton.bg.setDepth(7);
+    this.upgradeButton.t.setDepth(8);
     const menuButton = this.button(
       360,
       1138,
@@ -357,7 +400,71 @@ class GameScene extends Phaser.Scene {
     this.drawAim();
   }
 
+  upgradeDrink() {
+    if (this.state !== "ready") return;
+    if (this.upgradesLeft <= 0) return;
+    if (this.currentTier >= DRINKS.length - 1) return;
+
+    this.currentTier++;
+    this.upgradesLeft--;
+
+    this.upgradeButton.t.setText("EVOLUIR (" + this.upgradesLeft + ")");
+
+    this.upgradeButton.bg.setAlpha(0.5);
+
+    audio.merge();
+
+    this.burst(BOARD.launchX, BOARD.launchY, DRINKS[this.currentTier].color);
+
+    this.updateLauncher();
+  }
+  swapDrinks() {
+    if (this.state !== "ready") return;
+    if (this.swapsLeft <= 0) return;
+    if (this.currentTier === this.nextTier) return;
+
+    const previousTier = this.currentTier;
+
+    this.currentTier = this.nextTier;
+    this.nextTier = previousTier;
+
+    this.swapsLeft--;
+
+    this.swapButton.t.setText("TROCAR (" + this.swapsLeft + ")");
+
+    this.swapButton.bg.setAlpha(0.5);
+
+    audio.beep(400, 800, 0.15);
+
+    this.updateLauncher();
+  }
+  updatePowerUps() {
+    const ready = this.state === "ready";
+
+    const canSwap =
+      ready && this.swapsLeft > 0 && this.currentTier !== this.nextTier;
+
+    const canUpgrade =
+      ready && this.upgradesLeft > 0 && this.currentTier < DRINKS.length - 1;
+
+    const buttons = [
+      { button: this.swapButton, enabled: canSwap },
+      { button: this.upgradeButton, enabled: canUpgrade },
+    ];
+
+    buttons.forEach(({ button, enabled }) => {
+      button.bg.setAlpha(enabled ? 1 : 0.4);
+      button.t.setAlpha(enabled ? 1 : 0.5);
+
+      if (enabled) {
+        button.bg.setInteractive({ useHandCursor: true });
+      } else {
+        button.bg.disableInteractive();
+      }
+    });
+  }
   updateLauncher() {
+    this.updatePowerUps();
     this.currentImage
       .setTexture("drink-" + this.currentTier)
       .setDisplaySize(116, 116)
@@ -669,6 +776,11 @@ class GameScene extends Phaser.Scene {
 
   finish(win) {
     this.state = "finished";
+    if (win) {
+      this.unlockedPhase = Math.max(this.unlockedPhase, this.phase + 1);
+
+      localStorage.setItem("cocktailUnlockedPhase", String(this.unlockedPhase));
+    }
     this.aim.clear();
     for (const p of this.pieces) p.setVelocity(0, 0);
     this.matter.world.pause();
@@ -745,7 +857,7 @@ const config = {
     matter: { gravity: { x: 0, y: 0 }, enableSleeping: false, debug: false },
   },
   render: { antialias: true, pixelArt: false },
-  scene: [MenuScene, GameScene],
+  scene: [MenuScene, LevelsScene, GameScene],
 };
 const game = new Phaser.Game(config);
 if (import.meta.env.DEV) window.cocktailGame = game;

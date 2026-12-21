@@ -81,6 +81,9 @@ export class MenuScene extends Phaser.Scene {
       audio.toggle();
       soundButtonText.setText(soundLabel());
     });
+    createButton(990, "FASES", () => {
+      this.scene.start("LevelsScene");
+    });
     if (savedPhase > 1) {
       createButton(600, "CONTINUAR", () => {
         this.scene.start("GameScene", {
@@ -90,7 +93,12 @@ export class MenuScene extends Phaser.Scene {
     }
 
     createButton(730, "NOVO JOGO", () => {
-      if (savedPhase > 1 && !window.confirm("Reiniciar o progresso?")) {
+      if (
+        savedPhase > 1 &&
+        !window.confirm(
+          "Começar pela fase 1? As fases desbloqueadas serão mantidas.",
+        )
+      ) {
         return;
       }
 
