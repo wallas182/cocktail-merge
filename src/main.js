@@ -5,7 +5,7 @@ import { DRINKS, COMBOS, goalsFor, canMerge } from "./catalog.js";
 import { makeDrinkTextures } from "./art.js";
 import { audio } from "./audio.js";
 import { MenuScene } from "./menu.js";
-import { calculatePoints } from "./scoring.js";
+import { calculatePoints, calculateStars } from "./scoring.js";
 import { LevelsScene } from "./levels.js";
 
 const W = 720,
@@ -52,19 +52,11 @@ class GameScene extends Phaser.Scene {
 
   create(data = {}) {
     const savedPhase = Number(localStorage.getItem("cocktailSavedPhase")) || 1;
+
     this.phase = data.phase || savedPhase;
+
     const savedUnlockedPhase =
       Number(localStorage.getItem("cocktailUnlockedPhase")) || 1;
-    const phaseRecords = JSON.parse(
-      localStorage.getItem("cocktailPhaseRecords") || "{}",
-    );
-
-    phaseRecords[this.phase] = Math.max(
-      phaseRecords[this.phase] || 0,
-      this.score,
-    );
-
-    localStorage.setItem("cocktailPhaseRecords", JSON.stringify(phaseRecords));
 
     this.unlockedPhase = Math.max(savedUnlockedPhase, savedPhase, this.phase);
 
@@ -623,6 +615,31 @@ class GameScene extends Phaser.Scene {
     b.destroy();
     const p = this.spawn(next, x, y);
     p.setVelocity(vx, vy);
+    // Brilho independente atrás do novo drink
+    const glow = this.add.circle(x, y, 20, 0xffffff, 0.35).setDepth(8);
+
+    this.tweens.add({
+      targets: glow,
+      scale: 3,
+      alpha: 0,
+      duration: 350,
+      ease: "Cubic.Out",
+      onComplete: () => glow.destroy(),
+    });
+    // Efeito de crescimento do novo drink
+    const originalScaleX = p.scaleX;
+    const originalScaleY = p.scaleY;
+
+    p.setScale(originalScaleX * 0.75, originalScaleY * 0.75);
+
+    this.tweens.add({
+      targets: p,
+      scaleX: originalScaleX,
+      scaleY: originalScaleY,
+      duration: 250,
+      ease: "Back.Out",
+    });
+
     const earnedPoints = calculatePoints(next, this.combo);
 
     this.score += earnedPoints;
@@ -675,6 +692,7 @@ class GameScene extends Phaser.Scene {
 
   burst(x, y, color) {
     const c = Phaser.Display.Color.HexStringToColor(color).color;
+
     const wave = this.add
       .circle(x, y, 20, c, 0)
       .setStrokeStyle(5, c, 0.9)
@@ -688,10 +706,15 @@ class GameScene extends Phaser.Scene {
       ease: "Cubic.Out",
       onComplete: () => wave.destroy(),
     });
-    for (let i = 0; i < 16; i++) {
-      const a = (i * Math.PI) / 8,
-        dist = Phaser.Math.Between(38, 100),
-        p = this.add.circle(x, y, Phaser.Math.Between(3, 7), c, 1).setDepth(9);
+
+    for (let i = 0; i < 22; i++) {
+      const a = Phaser.Math.FloatBetween(0, Math.PI * 2);
+      const dist = Phaser.Math.Between(45, 115);
+
+      const p = this.add
+        .circle(x, y, Phaser.Math.Between(3, 7), c, 1)
+        .setDepth(9);
+
       this.tweens.add({
         targets: p,
         x: x + Math.cos(a) * dist,
@@ -775,11 +798,33 @@ class GameScene extends Phaser.Scene {
   }
 
   finish(win) {
-    this.state = "finished";
+    this.stars = win ? calculateStars(this.score, this.shots) : 0;
     if (win) {
       this.unlockedPhase = Math.max(this.unlockedPhase, this.phase + 1);
 
       localStorage.setItem("cocktailUnlockedPhase", String(this.unlockedPhase));
+
+      const phaseRecords = JSON.parse(
+        localStorage.getItem("cocktailPhaseRecords") || "{}",
+      );
+
+      phaseRecords[this.phase] = Math.max(
+        phaseRecords[this.phase] || 0,
+        this.score,
+      );
+
+      localStorage.setItem(
+        "cocktailPhaseRecords",
+        JSON.stringify(phaseRecords),
+      );
+      const phaseStars = JSON.parse(
+        localStorage.getItem("cocktailPhaseStars") || "{}",
+      );
+      phaseStars[this.phase] = Math.max(
+        Number(phaseStars[this.phase]) || 0,
+        this.stars,
+      );
+      localStorage.setItem("cocktailPhaseStars", JSON.stringify(phaseStars));
     }
     this.aim.clear();
     for (const p of this.pieces) p.setVelocity(0, 0);
@@ -788,10 +833,17 @@ class GameScene extends Phaser.Scene {
       audio.win();
       audio.say("Cheers!");
     } else audio.lose();
-    this.add
-      .rectangle(360, 640, W, H, 0x082a2e, 0.73)
-      .setDepth(20)
-      .setInteractive();
+    // Brilho dourado atrás do painel de vitória
+    const glow = this.add.graphics().setDepth(20);
+
+    glow.fillStyle(0xf3c36e, 0.025);
+    glow.fillCircle(360, 605, 300);
+
+    glow.fillStyle(0xf3c36e, 0.035);
+    glow.fillCircle(360, 605, 240);
+
+    glow.fillStyle(0xffdf9b, 0.045);
+    glow.fillCircle(360, 605, 180);
     const g = this.add.graphics().setDepth(21);
     g.fillStyle(0x164d50);
     g.fillRoundedRect(60, 415, 600, 380, 28);
@@ -820,9 +872,33 @@ class GameScene extends Phaser.Scene {
       COLORS.green,
       "bold",
     ).setDepth(22);
+    if (win) {
+      for (let i = 0; i < 3; i++) {
+        const star = this.label(
+          330 + i * 30,
+          635,
+          i < this.stars ? "★" : "☆",
+          34,
+          "#f3c36e",
+          "bold",
+        ).setDepth(22);
+
+        star.setScale(0);
+        star.setAlpha(0);
+
+        this.tweens.add({
+          targets: star,
+          scale: 1,
+          alpha: 1,
+          duration: 500,
+          delay: 300 + i * 200,
+          ease: "Back.Out",
+        });
+      }
+    }
     this.label(
       360,
-      645,
+      675,
       "Lançamentos: " + this.shots + "  |  Maior combo: " + this.bestCombo,
       19,
       "#fff4db",
@@ -830,7 +906,7 @@ class GameScene extends Phaser.Scene {
     ).setDepth(22);
     const b = this.button(
       360,
-      705,
+      735,
       420,
       75,
       win ? "PRÓXIMA FASE" : "TENTAR NOVAMENTE",

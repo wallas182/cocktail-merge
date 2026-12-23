@@ -28,6 +28,9 @@ export class LevelsScene extends Phaser.Scene {
     const phaseRecords = JSON.parse(
       localStorage.getItem("cocktailPhaseRecords") || "{}",
     );
+    const phaseStars = JSON.parse(
+      localStorage.getItem("cocktailPhaseStars") || "{}",
+    );
     for (let phase = 1; phase <= PHASES.length; phase++) {
       const index = phase - 1;
       const x = 111 + (index % 4) * 166;
@@ -46,6 +49,15 @@ export class LevelsScene extends Phaser.Scene {
           fontSize: "38px",
           fontFamily: "Arial",
           color: "#ffffff",
+        })
+        .setOrigin(0.5);
+
+      const stars = Number(phaseStars[phase]) || 0;
+      this.add
+        .text(x, y + 12, "★".repeat(stars) + "☆".repeat(3 - stars), {
+          fontSize: "21px",
+          fontFamily: "Arial",
+          color: "#ffc16f",
         })
         .setOrigin(0.5);
 

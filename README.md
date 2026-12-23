@@ -6,6 +6,14 @@ desenvolvido com JavaScript, Phaser 3 e Vite.
 O objetivo é combinar bebidas iguais, criar drinks mais
 complexos e cumprir missões sem ultrapassar a zona de perigo.
 
+## Capturas de tela
+
+![Menu inicial](docs/screenshots/menu.png)
+
+![Gameplay](docs/screenshots/gameplay.png)
+
+![Seleção de fases](docs/screenshots/levels.png)
+
 ## Funcionalidades
 
 - Sistema de lançamento e ricochete.
