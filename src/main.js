@@ -65,6 +65,7 @@ class GameScene extends Phaser.Scene {
     this.goals = goalsFor(this.phase);
     this.pieces = new Set();
     this.mergeQueue = [];
+    this.mergeQueued = new WeakSet();
     this.state = "ready";
     this.score = 0;
     this.bestScore = Number(localStorage.getItem("cocktailBestScore")) || 0;
@@ -561,27 +562,37 @@ class GameScene extends Phaser.Scene {
 
   onCollision(event) {
     for (const pair of event.pairs) {
+      const bodyA = pair.bodyA;
+      const bodyB = pair.bodyB;
+
+      const a = bodyA.gameObject;
+      const b = bodyB.gameObject;
+
       const wallHit =
-        (pair.bodyA.label === "wall" &&
-          this.pieces.has(pair.bodyB.gameObject)) ||
-        (pair.bodyB.label === "wall" && this.pieces.has(pair.bodyA.gameObject));
+        (bodyA.label === "wall" && this.pieces.has(b)) ||
+        (bodyB.label === "wall" && this.pieces.has(a));
 
       if (wallHit) {
         if (this.time.now - this.lastBump > 100) {
           this.lastBump = this.time.now;
           audio.wallHit();
         }
-
         continue;
       }
-      const a = pair.bodyA.gameObject,
-        b = pair.bodyB.gameObject;
-      if (!a || !b || !this.pieces.has(a) || !this.pieces.has(b)) continue;
+
+      if (!a || !b) continue;
+      if (!this.pieces.has(a) || !this.pieces.has(b)) continue;
+
       if (
         a.getData("alive") &&
         b.getData("alive") &&
+        !this.mergeQueued.has(a) &&
+        !this.mergeQueued.has(b) &&
         canMerge(a.getData("tier"), b.getData("tier"))
       ) {
+        this.mergeQueued.add(a);
+        this.mergeQueued.add(b);
+
         this.mergeQueue.push([a, b]);
       } else if (this.time.now - this.lastBump > 100) {
         this.lastBump = this.time.now;
@@ -591,11 +602,40 @@ class GameScene extends Phaser.Scene {
   }
 
   merge(a, b) {
+    if (!a || !b || a === b) return;
+
+    // Remove animações visuais de drinks que estão sendo fundidos
+    for (const piece of [a, b]) {
+      const visual = piece.getData("mergeVisual");
+
+      if (visual) {
+        this.tweens.killTweensOf(visual);
+        visual.destroy();
+        piece.setData("mergeVisual", null);
+      }
+    }
+
+    // Libera os registros da fila
+    this.mergeQueued.delete(a);
+    this.mergeQueued.delete(b);
+
+    // Verifica se os drinks ainda existem
     if (!this.pieces.has(a) || !this.pieces.has(b)) return;
+
+    if (!a.body || !b.body) return;
+
+    if (!a.getData("alive") || !b.getData("alive")) return;
+
     const tier = a.getData("tier");
+
     if (!canMerge(tier, b.getData("tier"))) return;
-    const next = tier + 1,
-      r = DRINKS[next].radius;
+
+    // Impede que os mesmos drinks sejam utilizados novamente
+    a.setData("alive", false);
+    b.setData("alive", false);
+
+    const next = tier + 1;
+    const r = DRINKS[next].radius;
     const y = Phaser.Math.Clamp(
       (a.y + b.y) / 2,
       BOARD.top + r,
@@ -626,18 +666,43 @@ class GameScene extends Phaser.Scene {
       ease: "Cubic.Out",
       onComplete: () => glow.destroy(),
     });
-    // Efeito de crescimento do novo drink
-    const originalScaleX = p.scaleX;
-    const originalScaleY = p.scaleY;
+    // Animação visual independente da física
+    const visual = this.add
+      .image(x, y, "drink-" + next)
+      .setDisplaySize(r * 2.75, r * 2.75)
+      .setDepth(4)
+      .setScale(0.75)
+      .setAlpha(0.8);
 
-    p.setScale(originalScaleX * 0.75, originalScaleY * 0.75);
+    // Esconde temporariamente o drink físico
+    p.setAlpha(0);
+    p.setData("mergeVisual", visual);
 
+    // Crescimento suave sem alterar o Matter.js
     this.tweens.add({
-      targets: p,
-      scaleX: originalScaleX,
-      scaleY: originalScaleY,
-      duration: 250,
-      ease: "Back.Out",
+      targets: visual,
+      scale: 1,
+      alpha: 1,
+      duration: 200,
+      ease: "Cubic.Out",
+
+      onUpdate: () => {
+        if (p.active && p.body) {
+          visual.setPosition(p.x, p.y);
+          visual.setRotation(p.rotation);
+        }
+      },
+
+      onComplete: () => {
+        if (p.active && p.body) {
+          p.setAlpha(1);
+          p.setData("mergeVisual", null);
+        }
+
+        if (visual.active) {
+          visual.destroy();
+        }
+      },
     });
 
     const earnedPoints = calculatePoints(next, this.combo);
@@ -755,7 +820,10 @@ class GameScene extends Phaser.Scene {
   update() {
     if (this.state === "finished") return;
     const queue = this.mergeQueue.splice(0);
-    for (const [a, b] of queue) this.merge(a, b);
+
+    for (const [a, b] of queue) {
+      this.merge(a, b);
+    }
     if (this.state !== "moving") return;
     if (this.goals.every((g) => g.made >= g.count)) {
       this.finish(true);
